@@ -228,13 +228,17 @@ addEventListener('blur', () => {
 const pointers = new Map();
 const mouse = {side:0,x:NaN,centerY:0};
 function drag(event) {
-  if (state !== 'running' || serveTime > 0) return;
+  if (state !== 'running') return;
   const pointer = event.pointerType === 'mouse' ? mouse : pointers.get(event.pointerId);
   if (!pointer) return;
-  const point = pointerOnPitch(event);
-  if (!point) return;
-  pointer.x = point.x+width/2-7;
-  pointer.centerY = point.z+height/2;
+  pointer.screen = {clientX:event.clientX,clientY:event.clientY};
+  aimPointer(pointer);
+}
+function aimPointer(pointer) {
+  if (!pointer.screen) return;
+  const point = pointerOnPitch(pointer.screen);
+  pointer.x = point ? point.x+width/2-7 : NaN;
+  if (point) pointer.centerY = point.z+height/2;
 }
 field.addEventListener('pointerdown', event => {
   if (event.pointerType === 'mouse') {
@@ -248,7 +252,7 @@ field.addEventListener('pointerdown', event => {
   drag(event);
 });
 field.addEventListener('pointermove', drag);
-field.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') mouse.x = NaN; });
+field.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') { mouse.screen = null; mouse.x = NaN; } });
 field.addEventListener('lostpointercapture', event => pointers.delete(event.pointerId));
 
 const netColumns = 5;
@@ -684,6 +688,8 @@ function pointerOnPitch(event) {
   return ray.ray.intersectPlane(ground,hit);
 }
 const announcement = byId('announcement');
+const orbitSpeed = 2*Math.PI/48;
+let orbitAngle = 0;
 function draw(now) {
   const rect = field.getBoundingClientRect();
   const w = Math.max(1,Math.round(rect.width)), h = Math.max(1,Math.round(rect.height));
@@ -697,12 +703,13 @@ function draw(now) {
   }
   draw.width = w;
   draw.height = h;
-  const spin = clamp(1-serveTime/serveDelay,0,1);
-  const angle = (state==='ready' ? 0 : spin*spin*(3-2*spin))*Math.PI*2;
+  const angle = orbitAngle;
   const distance = Math.max(950,1150/camera.aspect);
   camera.position.set(Math.sin(angle)*distance, distance*.68,Math.cos(angle)*distance);
   camera.lookAt(0,0,0);
   camera.updateMatrixWorld();
+  aimPointer(mouse);
+  pointers.forEach(aimPointer);
   paddles.forEach((paddle,i) => {
     const size = paddleSize(paddle);
     paddleMeshes[i].position.set(paddle.x+7-width/2,paddleClearance/2,paddle.y+size/2-height/2);
@@ -733,7 +740,10 @@ function draw(now) {
 function frame(now) {
   const dt = Math.min((now - previous) / 1000, .025);
   previous = now;
-  if (state === 'running') update(dt);
+  if (state === 'running') {
+    orbitAngle = (orbitAngle+orbitSpeed*dt)%(2*Math.PI);
+    update(dt);
+  }
   draw(now);
   requestAnimationFrame(frame);
 }
